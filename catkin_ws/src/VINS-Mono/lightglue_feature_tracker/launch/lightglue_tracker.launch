@@ -1,0 +1,9 @@
+<launch>
+    <arg name="config_file" default="$(find vins_estimator)/../config/euroc/euroc_config.yaml"/>
+
+    <node name="lightglue_feature_tracker" pkg="lightglue_feature_tracker" type="feature_tracker_node.py" output="screen">
+        <param name="config_file" value="$(arg config_file)"/>
+        <param name="max_keypoints" value="700"/>
+        <param name="target_features" value="700"/>
+    </node>
+</launch>

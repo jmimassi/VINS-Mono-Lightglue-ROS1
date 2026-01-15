@@ -1,0 +1,23 @@
+{
+    "name": "VINS-Mono ROS1 Noetic",
+    "build": {
+        "context": "..",
+        "dockerfile": "../Dockerfile"
+    },
+    "runArgs": [
+        "--gpus",
+        "all",
+        "--privileged"
+    ],
+    "mounts": [
+        "source=/tmp/.X11-unix,target=/tmp/.X11-unix,type=bind,consistency=cached",
+        "source=/dev/dri,target=/dev/dri,type=bind,consistency=cached",
+        "source=${localEnv:HOME}/Documents/dataset,target=/workspaces/dataset,type=bind,consistency=cached"
+    ],
+    "containerEnv": {
+        "DISPLAY": "${localEnv:DISPLAY}",
+        "QT_X11_NO_MITSHM": "1"
+    },
+    "workspaceFolder": "/catkin_ws",
+    "workspaceMount": "source=${localWorkspaceFolder}/catkin_ws,target=/catkin_ws,type=bind,consistency=cached"
+}

@@ -1,0 +1,31 @@
+<launch>
+    <!-- Magistrale RGB + IMU (LightGlue) -->
+    <!-- Rosbag: /workspaces/dataset/multi-spectral-dataset/magistrale-24-night2.bag -->
+
+    <arg name="config_path" default="$(find feature_tracker)/../config/magistrale/magistrale_rgb_config.yaml" />
+
+    <!-- LightGlue Feature Tracker -->
+    <node name="lightglue_feature_tracker" pkg="lightglue_feature_tracker" type="feature_tracker_node.py" output="screen">
+        <param name="config_file" value="$(arg config_path)"/>
+        <param name="max_keypoints" value="700"/>
+        <param name="target_features" value="150"/>
+    </node>
+
+    <!-- VINS Estimator -->
+    <node name="vins_estimator" pkg="vins_estimator" type="vins_estimator" output="screen">
+       <param name="config_file" type="string" value="$(arg config_path)" />
+       <param name="vins_folder" type="string" value="$(find vins_estimator)/../" />
+    </node>
+
+    <!-- Pose Graph -->
+    <node name="pose_graph" pkg="pose_graph" type="pose_graph" output="screen">
+        <param name="config_file" type="string" value="$(arg config_path)" />
+        <param name="visualization_shift_x" type="int" value="0" />
+        <param name="visualization_shift_y" type="int" value="0" />
+        <param name="skip_cnt" type="int" value="0" />
+        <param name="skip_dis" type="double" value="0" />
+    </node>
+
+    <!-- RViz with Magistrale RGB config -->
+    <node name="rviz" pkg="rviz" type="rviz" args="-d $(find vins_estimator)/../config/magistrale/magistrale_rgb.rviz" output="log"/>
+</launch>

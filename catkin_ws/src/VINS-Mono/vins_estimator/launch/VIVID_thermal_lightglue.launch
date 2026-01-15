@@ -1,0 +1,31 @@
+<launch>
+    <!-- VIVID Thermal + IMU (LightGlue) -->
+    <!-- Rosbag: /workspaces/dataset/VIVID/varying_robust.bag or local_robust.bag -->
+
+    <arg name="config_path" default="$(find feature_tracker)/../config/VIVID/VIVID_thermal_config.yaml" />
+
+    <!-- LightGlue Feature Tracker -->
+    <node name="lightglue_feature_tracker" pkg="lightglue_feature_tracker" type="feature_tracker_node.py" output="screen">
+        <param name="config_file" value="$(arg config_path)"/>
+        <param name="max_keypoints" value="500"/>
+        <param name="target_features" value="150"/>
+    </node>
+
+    <!-- VINS Estimator -->
+    <node name="vins_estimator" pkg="vins_estimator" type="vins_estimator" output="screen">
+       <param name="config_file" type="string" value="$(arg config_path)" />
+       <param name="vins_folder" type="string" value="$(find vins_estimator)/../" />
+    </node>
+
+    <!-- Pose Graph -->
+    <node name="pose_graph" pkg="pose_graph" type="pose_graph" output="screen">
+        <param name="config_file" type="string" value="$(arg config_path)" />
+        <param name="visualization_shift_x" type="int" value="0" />
+        <param name="visualization_shift_y" type="int" value="0" />
+        <param name="skip_cnt" type="int" value="0" />
+        <param name="skip_dis" type="double" value="0" />
+    </node>
+
+    <!-- RViz with VIVID Thermal config -->
+    <node name="rviz" pkg="rviz" type="rviz" args="-d $(find vins_estimator)/../config/VIVID/VIVID_thermal.rviz" output="log"/>
+</launch>
