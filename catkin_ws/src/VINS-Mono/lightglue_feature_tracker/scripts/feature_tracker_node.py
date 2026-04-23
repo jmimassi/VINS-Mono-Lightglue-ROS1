@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3.8
 
 import sys
 import os
@@ -6,7 +6,6 @@ import threading
 import queue
 import time
 
-# Add parent directory to path so we can import from lightglue package
 script_dir = os.path.dirname(os.path.abspath(__file__))
 package_dir = os.path.join(script_dir, '..')
 sys.path.insert(0, package_dir)
@@ -44,20 +43,17 @@ class FeatureTrackerNode:
 
         self.bridge = CvBridge()
 
-        # Thread-safe queue for images (unlimited size to never drop frames)
-        self.image_queue = queue.Queue(maxsize=0)  # 0 = unlimited
+        # Thread-safe queue for images
+        self.image_queue = queue.Queue(maxsize=0)
         self.last_seq_received = -1
         self.last_seq_processed = -1
 
-        # Subscriber - callback just puts image in queue (very fast)
+        # Subscriber
         image_topic = self.cfg.get("image_topic", "/cam0/image_raw")
         rospy.Subscriber(image_topic, Image, self.image_callback, queue_size=1000, buff_size=2**28)
 
         # Feature tracking state
-        self.img_curr = None
-        self.img_prev = None
         self.cv_img_prev = None
-        self.feat_curr = None
         self.feat_prev = None
         self.feat_prev_order_to_id = []
         self.feat_curr_order_to_id = []
@@ -65,24 +61,41 @@ class FeatureTrackerNode:
         self.cnt = 0
         self.cnt_id = 0
 
-        # Initialize SuperPoint + LightGlue
+        # Initialize SuperPoint + LightGlue (PyTorch 2.1 with SDPA)
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-        rospy.loginfo(f"Using device: {self.device}")
+        rospy.loginfo(f"[LightGlue] Using device: {self.device}, torch {torch.__version__}")
 
-        self.extractor_max_num_keypoints = rospy.get_param('~max_keypoints', 700)
+        self.extractor_max_num_keypoints = rospy.get_param('~max_keypoints', 500)
         self.extractor = SuperPoint(max_num_keypoints=self.extractor_max_num_keypoints, nms_radius=4).eval().to(self.device)
         self.matcher = LightGlue(features='superpoint').eval().to(self.device)
 
-        self.target_n_features = rospy.get_param('~target_features', 700)
+        self.target_n_features = rospy.get_param('~target_features', 500)
+        self.max_pub_features = rospy.get_param('~max_pub_features', 150)
+        self.min_track_length = rospy.get_param('~min_track_length', 4)
+        self.max_zombie_age = rospy.get_param('~max_zombie_age', 3)
+        self.ransac_thresh_px = rospy.get_param('~ransac_thresh_px', 1.5)
         self.img_h = -1
         self.img_w = -1
+
+        # Zombie buffer: features with an ID that failed to match in the last frames.
+        # Each entry: {'feat_id', 'keypoint' (tensor [2]), 'descriptor' (tensor [D]),
+        #              'score' (float), 'age' (int)}. Ages increment every frame
+        # where the zombie is not re-matched; dropped when age > max_zombie_age.
+        self.zombie_buffer = []
+
+        # Frequency control: publish features at this rate max
+        self.pub_freq = rospy.get_param('~pub_freq', 10)  # Hz
+        self.last_pub_time = 0.0
+
+        # Viz throttle: only publish images every N frames
+        self.viz_every_n = 5
 
         # Start processing thread
         self.running = True
         self.process_thread = threading.Thread(target=self.process_loop, daemon=True)
         self.process_thread.start()
 
-        rospy.loginfo("LightGlue Feature Tracker initialized (threaded)")
+        rospy.loginfo("[LightGlue] Feature Tracker initialized (PyTorch SDPA)")
 
     def load_camera_config(self, cfg_path):
         fs = cv2.FileStorage(cfg_path, cv2.FILE_STORAGE_READ)
@@ -117,59 +130,45 @@ class FeatureTrackerNode:
         }
 
     def image_callback(self, ros_data):
-        """Fast callback - just queue the image"""
         self.last_seq_received = ros_data.header.seq
         self.image_queue.put(ros_data)
         qsize = self.image_queue.qsize()
         if qsize > 10:
-            rospy.logwarn(f"[LightGlue] Queue size: {qsize} (processing slower than input)")
+            rospy.logwarn_throttle(2.0, f"[LightGlue] Queue size: {qsize}")
 
     def process_loop(self):
-        """Processing thread - takes images from queue and processes them"""
         rospy.loginfo("[LightGlue] Processing thread started")
         while self.running and not rospy.is_shutdown():
             try:
                 ros_data = self.image_queue.get(timeout=1.0)
+
                 self.process_image(ros_data)
             except queue.Empty:
                 continue
             except Exception as e:
                 rospy.logerr(f"[LightGlue] Processing error: {e}")
+                import traceback
+                traceback.print_exc()
 
+    @torch.no_grad()
     def process_image(self, ros_data):
-        """Process a single image"""
         t_start = time.time()
         img_seq = ros_data.header.seq
-        img_stamp = ros_data.header.stamp.to_sec()
-
-        # Check for dropped frames
-        if self.last_seq_processed >= 0 and img_seq != self.last_seq_processed + 1:
-            dropped = img_seq - self.last_seq_processed - 1
-            if dropped > 0:
-                rospy.logwarn(f"[LightGlue] Dropped {dropped} frames (seq {self.last_seq_processed+1} to {img_seq-1})")
 
         self.last_seq_processed = img_seq
 
         try:
-            # Try to convert to passthrough first to preserve original encoding
             cv_image = self.bridge.imgmsg_to_cv2(ros_data, desired_encoding='passthrough')
-
-            # Convert to grayscale if needed (thermal images may come as 8UC3)
             if len(cv_image.shape) == 3 and cv_image.shape[2] == 3:
                 cv_image = cv2.cvtColor(cv_image, cv2.COLOR_BGR2GRAY)
             elif len(cv_image.shape) == 3 and cv_image.shape[2] == 4:
                 cv_image = cv2.cvtColor(cv_image, cv2.COLOR_BGRA2GRAY)
-
-            # Handle 16-bit images (thermal cameras like FLIR Tau2)
             if cv_image.dtype == np.uint16:
-                # Normalize to 8-bit using min-max scaling
-                min_val = cv_image.min()
-                max_val = cv_image.max()
+                min_val, max_val = cv_image.min(), cv_image.max()
                 if max_val > min_val:
                     cv_image = ((cv_image - min_val) * 255.0 / (max_val - min_val)).astype(np.uint8)
                 else:
                     cv_image = cv_image.astype(np.uint8)
-
         except Exception as e:
             rospy.logerr(f"Error converting image: {e}")
             return
@@ -177,116 +176,200 @@ class FeatureTrackerNode:
         if self.cnt == 0:
             self.img_h, self.img_w = cv_image.shape[:2]
 
-        # Timing: Feature extraction
-        t_extract_start = time.time()
-        self.img_curr = self.np_image_to_torch(cv_image).to(self.device)
-        self.feat_curr = self.extractor.extract(self.img_curr)
-        t_extract = (time.time() - t_extract_start) * 1000
+        # Feature extraction
+        t_ext_start = time.time()
+        img_tensor = self.np_image_to_torch(cv_image).to(self.device)
+        feat_curr = self.extractor.extract(img_tensor)
+        t_extract = (time.time() - t_ext_start) * 1000
 
         if self.cnt == 1:
             self.feat_prev_order_to_id = np.zeros(self.extractor_max_num_keypoints) - 1
             self.cnt_id = 0
 
         cnt_plot = 0
-        lines_to_draw = []
-
         t_match = 0
         t_post = 0
-        if self.cnt > 0:
-            points_prev = self.feat_prev['keypoints'][0].detach().cpu().numpy()
-            points_curr = self.feat_curr['keypoints'][0].detach().cpu().numpy()
+        do_viz = (self.cnt % self.viz_every_n == 0)
 
-            # Timing: Matching
+        if self.cnt > 0:
+            # Build augmented feat_prev = live prev features + zombies from earlier frames.
+            # aug_ids[i] = feature ID for row i in the augmented set (-1 if none).
+            feat_prev_aug, aug_ids, n_live = self._augment_with_zombies(self.feat_prev)
+
+            points_prev_aug = feat_prev_aug['keypoints'][0].detach().cpu().numpy()
+            points_curr = feat_curr['keypoints'][0].detach().cpu().numpy()
+
+            # Matching
             t_match_start = time.time()
-            matches_data = self.matcher({'image0': self.feat_prev, 'image1': self.feat_curr})
+            matches_data = self.matcher({'image0': feat_prev_aug, 'image1': feat_curr})
             t_match = (time.time() - t_match_start) * 1000
 
+            # Post-processing: transfer everything to CPU ONCE
+            t_post_start = time.time()
             scores = matches_data['scores'][0]
             matches = matches_data['matches'][0]
+            sort_idx = torch.argsort(scores, descending=True)
+            matches_cpu = matches[sort_idx].cpu().numpy()
+            scores_cpu = scores[sort_idx].cpu().numpy()
+
+            # RANSAC on fundamental matrix to drop geometric outliers before ID propagation.
+            inlier_mask = self._ransac_inlier_mask(matches_cpu, points_prev_aug, points_curr)
+
             self.feat_curr_order_to_id = np.zeros(self.extractor_max_num_keypoints) - 1
+            points_to_plot = np.zeros((2000, 4), dtype=np.float32)
 
-            # Timing: Post-processing starts
-            t_post_start = time.time()
-
-            matches = self.sort_matches(matches, scores)
-            points_to_plot = np.zeros((2000, 4)).astype(np.float32)
-
-            n_raw_matches = len(matches)
-            n_tracked = 0  # features with existing ID
+            matched_prev_rows = set()  # rows in aug_prev that got a match (inlier)
 
             cnt_matches = 0
-            for i_m, match in enumerate(matches):
-                coords_prev = points_prev[match[0]].astype(float)
-                coords_curr = points_curr[match[1]].astype(float)
-                feat_id = int(self.feat_prev_order_to_id[match[0]])
+            for i_m in range(len(matches_cpu)):
+                if not inlier_mask[i_m]:
+                    continue
+                match = matches_cpu[i_m]
+                prev_row = int(match[0])
+                curr_idx = int(match[1])
+                coords_curr = points_curr[curr_idx].astype(float)
+                feat_id = int(aug_ids[prev_row])
+                matched_prev_rows.add(prev_row)
+
                 if feat_id > -1:
-                    n_tracked += 1
-                    self.feat_curr_order_to_id[match[1]] = feat_id
+                    self.feat_curr_order_to_id[curr_idx] = feat_id
                     self.feat_obs_cnt[feat_id] += 1
-                    if self.feat_obs_cnt[feat_id] > 2:
-                        score_match = scores[i_m].detach().cpu().numpy()
-                        points_to_plot[cnt_plot] = [feat_id, coords_curr[0], coords_curr[1], score_match]
+                    if self.feat_obs_cnt[feat_id] > self.min_track_length:
+                        points_to_plot[cnt_plot] = [feat_id, coords_curr[0], coords_curr[1], scores_cpu[i_m]]
                         cnt_plot += 1
                 else:
                     self.cnt_id += 1
                     if self.cnt_id > len(self.feat_obs_cnt) - 1:
                         self.feat_obs_cnt += [0] * 1000
                     feat_id = self.cnt_id
-                    self.feat_curr_order_to_id[match[1]] = feat_id
+                    self.feat_curr_order_to_id[curr_idx] = feat_id
                     self.feat_obs_cnt[feat_id] = 1
 
-                color = (0, 0, 255) if self.feat_obs_cnt[feat_id] > 16 else (0, 255, 0)
-                lines_to_draw.append((coords_prev, coords_curr, color))
                 cnt_matches += 1
                 if cnt_matches >= self.target_n_features:
                     break
 
-            if cnt_plot > 1:
-                self.publish_features(points_to_plot[:cnt_plot], ros_data.header)
-                # Visualization disabled for speed test
-                # img_matches = cv2.normalize(cv_image, None, 0, 255, cv2.NORM_MINMAX).astype(np.uint8)
-                # img_matches = cv2.cvtColor(img_matches, cv2.COLOR_GRAY2BGR) if len(img_matches.shape) == 2 else img_matches
-                # for i in range(cnt_plot):
-                #     feat_id = int(points_to_plot[i, 0])
-                #     coords = (int(points_to_plot[i, 1]), int(points_to_plot[i, 2]))
-                #     color = (0, 0, 255) if self.feat_obs_cnt[feat_id] > 16 else (0, 255, 0)
-                #     cv2.circle(img_matches, coords, 2, color, 2)
-                # self.image_pub.publish(self.bridge.cv2_to_imgmsg(img_matches, encoding="bgr8"))
+            # Update the zombie buffer: unmatched live prev features with valid IDs
+            # become fresh zombies; unmatched zombies age; zombies too old are dropped.
+            self._update_zombie_buffer(self.feat_prev, n_live, aug_ids, matched_prev_rows)
 
-            # Combined image - disabled for speed test
-            # if self.cv_img_prev is not None:
-            #     if len(self.cv_img_prev.shape) == 2:
-            #         img_prev_color = cv2.cvtColor(self.cv_img_prev, cv2.COLOR_GRAY2BGR)
-            #     else:
-            #         img_prev_color = self.cv_img_prev
-            #     if len(cv_image.shape) == 2:
-            #         img_curr_color = cv2.cvtColor(cv_image, cv2.COLOR_GRAY2BGR)
-            #     else:
-            #         img_curr_color = cv_image
-            #
-            #     combined_img = np.hstack((img_prev_color, img_curr_color))
-            #     for (pt_prev, pt_curr, color) in lines_to_draw:
-            #         pt_prev_int = (int(round(pt_prev[0])), int(round(pt_prev[1])))
-            #         pt_curr_int = (int(round(pt_curr[0] + self.img_w)), int(round(pt_curr[1])))
-            #         cv2.line(combined_img, pt_prev_int, pt_curr_int, color, thickness=1)
-            #     self.combined_image_pub.publish(self.bridge.cv2_to_imgmsg(combined_img, encoding="bgr8"))
+            # Cap published features for VINS backend
+            n_pub = min(cnt_plot, self.max_pub_features)
 
-        if self.cnt > 0:
+            if n_pub > 1:
+                # Frequency control: only publish at pub_freq Hz
+                now = ros_data.header.stamp.to_sec()
+                if now - self.last_pub_time >= 1.0 / self.pub_freq:
+                    self.publish_features(points_to_plot[:n_pub], ros_data.header)
+                    self.last_pub_time = now
+
+                # Visualization — throttled
+                if do_viz:
+                    img_matches = cv2.normalize(cv_image, None, 0, 255, cv2.NORM_MINMAX).astype(np.uint8)
+                    img_matches = cv2.cvtColor(img_matches, cv2.COLOR_GRAY2BGR) if len(img_matches.shape) == 2 else img_matches
+                    for i in range(n_pub):
+                        feat_id = int(points_to_plot[i, 0])
+                        coords = (int(points_to_plot[i, 1]), int(points_to_plot[i, 2]))
+                        color = (0, 0, 255) if self.feat_obs_cnt[feat_id] > 16 else (0, 255, 0)
+                        cv2.circle(img_matches, coords, 2, color, 2)
+                    self.image_pub.publish(self.bridge.cv2_to_imgmsg(img_matches, encoding="bgr8"))
+
             t_post = (time.time() - t_post_start) * 1000
 
-        self.img_prev = self.img_curr
-        self.feat_prev = self.feat_curr
+        self.feat_prev = feat_curr
         self.feat_prev_order_to_id = self.feat_curr_order_to_id
-        self.cv_img_prev = cv_image.copy()
+        self.cv_img_prev = cv_image
         self.cnt += 1
 
-        t_end = time.time()
-        dt = (t_end - t_start) * 1000
+        dt = (time.time() - t_start) * 1000
         qsize = self.image_queue.qsize()
         if self.cnt > 1:
-            rospy.loginfo(f"[LightGlue] seq={img_seq} total={dt:.0f}ms (ext={t_extract:.0f} match={t_match:.0f} post={t_post:.0f}), pub={cnt_plot}, q={qsize}")
+            rospy.loginfo(f"[LightGlue] seq={img_seq} total={dt:.0f}ms (ext={t_extract:.0f} match={t_match:.0f} post={t_post:.0f}), matched={cnt_plot} pub={min(cnt_plot, self.max_pub_features)}, q={qsize}")
         else:
             rospy.loginfo(f"[LightGlue] seq={img_seq} total={dt:.0f}ms (ext={t_extract:.0f}), init frame, q={qsize}")
+
+    def _augment_with_zombies(self, feat_prev):
+        """Concat zombie keypoints/descriptors/scores onto feat_prev so LightGlue can
+        re-match them against the current frame. Returns (augmented_feat, aug_ids, n_live).
+        n_live is the number of original prev rows; rows [n_live:] are zombies."""
+        n_live = feat_prev['keypoints'].shape[1]
+        live_ids = self.feat_prev_order_to_id[:n_live].astype(np.int64)
+
+        if not self.zombie_buffer:
+            return feat_prev, live_ids.copy(), n_live
+
+        z_kps = torch.stack([z['keypoint'] for z in self.zombie_buffer], dim=0).unsqueeze(0)
+        z_desc = torch.stack([z['descriptor'] for z in self.zombie_buffer], dim=0).unsqueeze(0)
+        z_scores = torch.tensor(
+            [z['score'] for z in self.zombie_buffer],
+            dtype=feat_prev['keypoint_scores'].dtype,
+            device=feat_prev['keypoint_scores'].device,
+        ).unsqueeze(0)
+
+        aug = {
+            'keypoints': torch.cat([feat_prev['keypoints'], z_kps], dim=1),
+            'keypoint_scores': torch.cat([feat_prev['keypoint_scores'], z_scores], dim=1),
+            'descriptors': torch.cat([feat_prev['descriptors'], z_desc], dim=1),
+            'image_size': feat_prev['image_size'],
+        }
+        zombie_ids = np.array([z['feat_id'] for z in self.zombie_buffer], dtype=np.int64)
+        aug_ids = np.concatenate([live_ids, zombie_ids])
+        return aug, aug_ids, n_live
+
+    def _ransac_inlier_mask(self, matches_cpu, pts_prev, pts_curr):
+        """Return a boolean mask over matches_cpu marking RANSAC inliers on the
+        fundamental matrix. Needs >= 8 matches; falls back to all-True otherwise."""
+        n = len(matches_cpu)
+        if n < 8:
+            return np.ones(n, dtype=bool)
+        pp = pts_prev[matches_cpu[:, 0]].astype(np.float32)
+        pc = pts_curr[matches_cpu[:, 1]].astype(np.float32)
+        F, mask = cv2.findFundamentalMat(
+            pp, pc, cv2.FM_RANSAC, self.ransac_thresh_px, 0.99
+        )
+        if F is None or mask is None:
+            return np.ones(n, dtype=bool)
+        return mask.ravel().astype(bool)
+
+    def _update_zombie_buffer(self, feat_prev, n_live, aug_ids, matched_prev_rows):
+        """Roll the zombie buffer forward after a frame:
+           - live prev rows with a feat_id that did NOT match become fresh zombies (age=1)
+           - existing zombies that did NOT match age by 1; drop when age > max_zombie_age
+           - anything matched is consumed (its ID is already on the current frame)."""
+        new_buffer = []
+
+        # Age existing zombies that weren't re-matched.
+        for z_local_idx, z in enumerate(self.zombie_buffer):
+            prev_row = n_live + z_local_idx
+            if prev_row in matched_prev_rows:
+                continue  # rescued, ID is now on curr
+            z = {**z, 'age': z['age'] + 1}
+            if z['age'] <= self.max_zombie_age:
+                new_buffer.append(z)
+
+        # Add unmatched live prev rows that have a valid ID.
+        kps = feat_prev['keypoints'][0]
+        descs = feat_prev['descriptors'][0]
+        kscores = feat_prev['keypoint_scores'][0]
+        for row in range(n_live):
+            if row in matched_prev_rows:
+                continue
+            feat_id = int(aug_ids[row])
+            if feat_id < 0:
+                continue
+            new_buffer.append({
+                'feat_id': feat_id,
+                'keypoint': kps[row].detach(),
+                'descriptor': descs[row].detach(),
+                'score': float(kscores[row].detach().cpu()),
+                'age': 1,
+            })
+
+        # Cap buffer size to keep matcher cost bounded.
+        if len(new_buffer) > self.extractor_max_num_keypoints:
+            new_buffer = new_buffer[-self.extractor_max_num_keypoints:]
+
+        self.zombie_buffer = new_buffer
 
     def np_image_to_torch(self, image):
         if image.ndim == 3:
@@ -327,9 +410,6 @@ class FeatureTrackerNode:
         pc_msg.channels = [id_of_point, u_of_point, v_of_point,
                           velocity_x_of_point, velocity_y_of_point, score_of_point]
         self.pub_features.publish(pc_msg)
-
-    def sort_matches(self, matches, scores):
-        return matches[torch.argsort(scores, descending=True)]
 
 
 def main():

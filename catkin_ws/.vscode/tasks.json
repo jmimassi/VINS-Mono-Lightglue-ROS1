@@ -2,6 +2,14 @@
     "version": "2.0.0",
     "tasks": [
         {
+            "label": "Build catkin workspace",
+            "type": "shell",
+            "command": "cd /catkin_ws && catkin build",
+            "group": { "kind": "build", "isDefault": false },
+            "problemMatcher": [],
+            "presentation": { "reveal": "always", "panel": "dedicated" }
+        },
+        {
             "label": "VINS-Mono EuRoC LK",
             "type": "shell",
             "command": "source /catkin_ws/devel/setup.bash && roslaunch vins_estimator euroc.launch & sleep 2 && roslaunch vins_estimator vins_rviz.launch & sleep 3 && rosbag play /workspaces/dataset/MH_01_easy/MH_01_easy.bag",
@@ -16,174 +24,6 @@
             "group": { "kind": "build", "isDefault": false },
             "problemMatcher": [],
             "presentation": { "reveal": "always", "panel": "dedicated" }
-        },
-        {
-            "label": "M2DGR RGB + IMU (LK)",
-            "type": "shell",
-            "command": "source /catkin_ws/devel/setup.bash && roslaunch vins_estimator M2DGR_rgb.launch & sleep 2 && rviz -d /catkin_ws/src/VINS-Mono/config/M2DGR/M2DGR_rgb.rviz & sleep 3 && rosbag play /workspaces/dataset/M2DGR/indoor/room_dark_01_night/room_dark_01.bag",
-            "group": { "kind": "build", "isDefault": false },
-            "problemMatcher": [],
-            "presentation": { "reveal": "always", "panel": "dedicated" }
-        },
-        {
-            "label": "M2DGR RGB + IMU (LightGlue)",
-            "type": "shell",
-            "command": "source /catkin_ws/devel/setup.bash && roslaunch vins_estimator M2DGR_rgb_lightglue.launch & sleep 5 && rosbag play /workspaces/dataset/M2DGR/indoor/room_dark_01_night/room_dark_01.bag",
-            "group": { "kind": "build", "isDefault": false },
-            "problemMatcher": [],
-            "presentation": { "reveal": "always", "panel": "dedicated" }
-        },
-        {
-            "label": "M2DGR Thermal + IMU (LK)",
-            "type": "shell",
-            "command": "source /catkin_ws/devel/setup.bash && roslaunch vins_estimator M2DGR_thermal.launch & sleep 2 && rviz -d /catkin_ws/src/VINS-Mono/config/M2DGR/M2DGR_thermal.rviz & sleep 3 && rosbag play /workspaces/dataset/M2DGR/indoor/room_dark_01_night/room_dark_01.bag",
-            "group": { "kind": "build", "isDefault": false },
-            "problemMatcher": [],
-            "presentation": { "reveal": "always", "panel": "dedicated" }
-        },
-        {
-            "label": "M2DGR Thermal + IMU (LightGlue)",
-            "type": "shell",
-            "command": "source /catkin_ws/devel/setup.bash && roslaunch vins_estimator M2DGR_thermal_lightglue.launch & sleep 5 && rosbag play /workspaces/dataset/M2DGR/indoor/room_dark_01_night/room_dark_01.bag",
-            "group": { "kind": "build", "isDefault": false },
-            "problemMatcher": [],
-            "presentation": { "reveal": "always", "panel": "dedicated" }
-        },
-        {
-            "label": "Magistrale RGB + IMU (LK)",
-            "type": "shell",
-            "command": "source /catkin_ws/devel/setup.bash && roslaunch vins_estimator magistrale_rgb.launch & sleep 2 && rviz -d /catkin_ws/src/VINS-Mono/config/magistrale/magistrale_rgb.rviz & sleep 3 && rosbag play /workspaces/dataset/multi-spectral-dataset/magistrale-24-night2.bag",
-            "group": { "kind": "build", "isDefault": false },
-            "problemMatcher": [],
-            "presentation": { "reveal": "always", "panel": "dedicated" }
-        },
-        {
-            "label": "Magistrale RGB + IMU (LightGlue)",
-            "type": "shell",
-            "command": "source /catkin_ws/devel/setup.bash && roslaunch vins_estimator magistrale_rgb_lightglue.launch & sleep 5 && rosbag play /workspaces/dataset/multi-spectral-dataset/magistrale-24-night2.bag",
-            "group": { "kind": "build", "isDefault": false },
-            "problemMatcher": [],
-            "presentation": { "reveal": "always", "panel": "dedicated" }
-        },
-        {
-            "label": "Magistrale Thermal + IMU (LK)",
-            "type": "shell",
-            "command": "source /catkin_ws/devel/setup.bash && roslaunch vins_estimator magistrale_thermal.launch & sleep 2 && rviz -d /catkin_ws/src/VINS-Mono/config/magistrale/magistrale_thermal.rviz & sleep 3 && rosbag play /workspaces/dataset/multi-spectral-dataset/magistrale-24-night2.bag",
-            "group": { "kind": "build", "isDefault": false },
-            "problemMatcher": [],
-            "presentation": { "reveal": "always", "panel": "dedicated" }
-        },
-        {
-            "label": "Magistrale Thermal + IMU (LightGlue)",
-            "type": "shell",
-            "command": "source /catkin_ws/devel/setup.bash && roslaunch vins_estimator magistrale_thermal_lightglue.launch & sleep 5 && rosbag play /workspaces/dataset/multi-spectral-dataset/magistrale-24-night2.bag",
-            "group": { "kind": "build", "isDefault": false },
-            "problemMatcher": [],
-            "presentation": { "reveal": "always", "panel": "dedicated" }
-        },
-        {
-            "label": "VIVID RGB + IMU (LK) - varying_robust",
-            "type": "shell",
-            "command": "source /catkin_ws/devel/setup.bash && roslaunch vins_estimator VIVID_rgb.launch & sleep 2 && rviz -d /catkin_ws/src/VINS-Mono/config/VIVID/VIVID_rgb.rviz & sleep 3 && rosbag play /workspaces/dataset/VIVID/varying_robust.bag",
-            "group": { "kind": "build", "isDefault": false },
-            "problemMatcher": [],
-            "presentation": { "reveal": "always", "panel": "dedicated" }
-        },
-        {
-            "label": "VIVID RGB + IMU (LightGlue) - varying_robust",
-            "type": "shell",
-            "command": "source /catkin_ws/devel/setup.bash && roslaunch vins_estimator VIVID_rgb_lightglue.launch & sleep 5 && rosbag play /workspaces/dataset/VIVID/varying_robust.bag",
-            "group": { "kind": "build", "isDefault": false },
-            "problemMatcher": [],
-            "presentation": { "reveal": "always", "panel": "dedicated" }
-        },
-        {
-            "label": "VIVID Thermal + IMU (LK) - varying_robust",
-            "type": "shell",
-            "command": "source /catkin_ws/devel/setup.bash && roslaunch vins_estimator VIVID_thermal.launch & sleep 2 && rviz -d /catkin_ws/src/VINS-Mono/config/VIVID/VIVID_thermal.rviz & sleep 3 && rosbag play /workspaces/dataset/VIVID/varying_robust.bag",
-            "group": { "kind": "build", "isDefault": false },
-            "problemMatcher": [],
-            "presentation": { "reveal": "always", "panel": "dedicated" }
-        },
-        {
-            "label": "VIVID Thermal + IMU (LightGlue) - varying_robust",
-            "type": "shell",
-            "command": "source /catkin_ws/devel/setup.bash && roslaunch vins_estimator VIVID_thermal_lightglue.launch & sleep 5 && rosbag play /workspaces/dataset/VIVID/varying_robust.bag",
-            "group": { "kind": "build", "isDefault": false },
-            "problemMatcher": [],
-            "presentation": { "reveal": "always", "panel": "dedicated" }
-        },
-        {
-            "label": "VIVID RGB + IMU (LK) - local_robust",
-            "type": "shell",
-            "command": "source /catkin_ws/devel/setup.bash && roslaunch vins_estimator VIVID_rgb.launch & sleep 2 && rviz -d /catkin_ws/src/VINS-Mono/config/VIVID/VIVID_rgb.rviz & sleep 3 && rosbag play /workspaces/dataset/VIVID/local_robust.bag",
-            "group": { "kind": "build", "isDefault": false },
-            "problemMatcher": [],
-            "presentation": { "reveal": "always", "panel": "dedicated" }
-        },
-        {
-            "label": "VIVID RGB + IMU (LightGlue) - local_robust",
-            "type": "shell",
-            "command": "source /catkin_ws/devel/setup.bash && roslaunch vins_estimator VIVID_rgb_lightglue.launch & sleep 5 && rosbag play /workspaces/dataset/VIVID/local_robust.bag",
-            "group": { "kind": "build", "isDefault": false },
-            "problemMatcher": [],
-            "presentation": { "reveal": "always", "panel": "dedicated" }
-        },
-        {
-            "label": "VIVID Thermal + IMU (LK) - local_robust",
-            "type": "shell",
-            "command": "source /catkin_ws/devel/setup.bash && roslaunch vins_estimator VIVID_thermal.launch & sleep 2 && rviz -d /catkin_ws/src/VINS-Mono/config/VIVID/VIVID_thermal.rviz & sleep 3 && rosbag play /workspaces/dataset/VIVID/local_robust.bag",
-            "group": { "kind": "build", "isDefault": false },
-            "problemMatcher": [],
-            "presentation": { "reveal": "always", "panel": "dedicated" }
-        },
-        {
-            "label": "VIVID Thermal + IMU (LightGlue) - local_robust",
-            "type": "shell",
-            "command": "source /catkin_ws/devel/setup.bash && roslaunch vins_estimator VIVID_thermal_lightglue.launch & sleep 5 && rosbag play /workspaces/dataset/VIVID/local_robust.bag",
-            "group": { "kind": "build", "isDefault": false },
-            "problemMatcher": [],
-            "presentation": { "reveal": "always", "panel": "dedicated" }
-        },
-        {
-            "label": "ROVTIO RGB + IMU (LK)",
-            "type": "shell",
-            "command": "source /catkin_ws/devel/setup.bash && roslaunch vins_estimator rovtio_rgb.launch & sleep 2 && rviz -d /catkin_ws/src/VINS-Mono/config/rovtio/rovtio_rgb.rviz & sleep 3 && rosbag play /workspaces/dataset/rovtio/lt2/m100_charlie_merged.bag",
-            "group": { "kind": "build", "isDefault": false },
-            "problemMatcher": [],
-            "presentation": { "reveal": "always", "panel": "dedicated" }
-        },
-        {
-            "label": "ROVTIO RGB + IMU (LightGlue)",
-            "type": "shell",
-            "command": "source /catkin_ws/devel/setup.bash && roslaunch vins_estimator rovtio_rgb_lightglue.launch & sleep 5 && rosbag play /workspaces/dataset/rovtio/lt2/m100_charlie_merged.bag",
-            "group": { "kind": "build", "isDefault": false },
-            "problemMatcher": [],
-            "presentation": { "reveal": "always", "panel": "dedicated" }
-        },
-        {
-            "label": "ROVTIO Thermal + IMU (LK)",
-            "type": "shell",
-            "command": "source /catkin_ws/devel/setup.bash && roslaunch vins_estimator rovtio_thermal.launch & sleep 2 && rviz -d /catkin_ws/src/VINS-Mono/config/rovtio/rovtio_thermal.rviz & sleep 3 && rosbag play /workspaces/dataset/rovtio/lt2/m100_charlie_merged.bag",
-            "group": { "kind": "build", "isDefault": false },
-            "problemMatcher": [],
-            "presentation": { "reveal": "always", "panel": "dedicated" }
-        },
-        {
-            "label": "ROVTIO Thermal + IMU (LightGlue)",
-            "type": "shell",
-            "command": "source /catkin_ws/devel/setup.bash && roslaunch vins_estimator rovtio_thermal_lightglue.launch & sleep 5 && rosbag play /workspaces/dataset/rovtio/lt2/m100_charlie_merged.bag",
-            "group": { "kind": "build", "isDefault": false },
-            "problemMatcher": [],
-            "presentation": { "reveal": "always", "panel": "dedicated" }
-        },
-        {
-            "label": "Kill all ROS nodes",
-            "type": "shell",
-            "command": "pkill -f ros || true; pkill -f rviz || true",
-            "group": "none",
-            "problemMatcher": [],
-            "presentation": { "reveal": "always", "panel": "shared" }
         }
     ]
 }

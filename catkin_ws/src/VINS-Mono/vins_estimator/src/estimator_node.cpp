@@ -174,6 +174,12 @@ void feature_callback(const sensor_msgs::PointCloudConstPtr &feature_msg)
     feature_buf.push(feature_msg);
     m_buf.unlock();
     con.notify_one();
+
+    // DEBUG: Log timing
+    double img_stamp = feature_msg->header.stamp.toSec();
+    double wall_now = ros::Time::now().toSec();
+    ROS_INFO("[TIMING] ESTIMATOR_RECV img_t=%.3f wall_t=%.3f delay=%.3fs buf_size=%zu",
+             img_stamp, wall_now, wall_now - img_stamp, feature_buf.size());
 }
 
 void restart_callback(const std_msgs::BoolConstPtr &restart_msg)
@@ -292,6 +298,12 @@ void process()
 
             ROS_DEBUG("processing vision data with stamp %f \n", img_msg->header.stamp.toSec());
 
+            // DEBUG: Log timing before optimization
+            double img_stamp_proc = img_msg->header.stamp.toSec();
+            double wall_before_opt = ros::Time::now().toSec();
+            ROS_INFO("[TIMING] OPTIM_START img_t=%.3f wall_t=%.3f delay=%.3fs",
+                     img_stamp_proc, wall_before_opt, wall_before_opt - img_stamp_proc);
+
             TicToc t_s;
             map<int, vector<pair<int, Eigen::Matrix<double, 7, 1>>>> image;
             for (unsigned int i = 0; i < img_msg->points.size(); i++)
@@ -318,6 +330,11 @@ void process()
             std_msgs::Header header = img_msg->header;
             header.frame_id = "world";
 
+            // DEBUG: Log timing after optimization
+            double wall_after_opt = ros::Time::now().toSec();
+            ROS_INFO("[TIMING] OPTIM_END img_t=%.3f wall_t=%.3f delay=%.3fs optim_ms=%.1f",
+                     img_stamp_proc, wall_after_opt, wall_after_opt - img_stamp_proc, whole_t);
+
             pubOdometry(estimator, header);
             pubKeyPoses(estimator, header);
             pubCameraPose(estimator, header);
@@ -326,7 +343,11 @@ void process()
             pubKeyframe(estimator);
             if (relo_msg != NULL)
                 pubRelocalization(estimator);
-            //ROS_ERROR("end: %f, at %f", img_msg->header.stamp.toSec(), ros::Time::now().toSec());
+
+            // DEBUG: Log timing after publish
+            double wall_after_pub = ros::Time::now().toSec();
+            ROS_INFO("[TIMING] ODOM_PUB img_t=%.3f wall_t=%.3f total_delay=%.3fs",
+                     img_stamp_proc, wall_after_pub, wall_after_pub - img_stamp_proc);
         }
         m_estimator.unlock();
         m_buf.lock();

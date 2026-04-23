@@ -446,6 +446,7 @@ class LightGlue(nn.Module):
 
         self.static_lengths = static_lengths
 
+    @torch.no_grad()
     def forward(self, data: dict) -> dict:
         """
         Match keypoints and descriptors between two images

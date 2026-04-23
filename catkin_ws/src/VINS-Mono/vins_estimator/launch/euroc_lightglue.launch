@@ -4,8 +4,13 @@
     <!-- LightGlue Feature Tracker (instead of classic LK tracker) -->
     <node name="lightglue_feature_tracker" pkg="lightglue_feature_tracker" type="feature_tracker_node.py" output="screen">
         <param name="config_file" value="$(arg config_path)"/>
-        <param name="max_keypoints" value="700"/>
-        <param name="target_features" value="150"/>
+        <param name="max_keypoints" value="500"/>
+        <param name="target_features" value="500"/>
+        <param name="max_pub_features" value="250"/>
+        <param name="pub_freq" value="20"/>
+        <param name="min_track_length" value="4"/>
+        <param name="max_zombie_age" value="3"/>
+        <param name="ransac_thresh_px" value="1.5"/>
     </node>
 
     <!-- VINS Estimator -->
